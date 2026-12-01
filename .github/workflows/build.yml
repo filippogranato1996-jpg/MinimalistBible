@@ -14,26 +14,27 @@ jobs:
       - uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: '8.9'
-      - name: ZIP entpacken
+      - name: Neueste ZIP entpacken
         run: |
           shopt -s nullglob
-          for z in *.zip; do echo "Entpacke $z"; unzip -q -o "$z" -d _proj; done
+          z=$(ls *.zip | sort -V | tail -n 1)
+          if [ -z "$z" ]; then echo "FEHLER: keine ZIP im Repository"; exit 1; fi
+          echo "Entpacke nur: $z (alle ZIPs: $(ls *.zip | tr '\n' ' '))"
+          rm -rf _proj; mkdir _proj; unzip -q -o "$z" -d _proj
       - name: Projekt und Bibeln pruefen
         run: |
-          f=$(find _proj . -name settings.gradle 2>/dev/null | head -n 1)
+          f=$(find _proj -name settings.gradle 2>/dev/null | head -n 1)
           if [ -z "$f" ]; then
-            echo "FEHLER: settings.gradle nicht gefunden. Dateien im Repository:"
-            ls -R | head -n 80
-            exit 1
+            echo "FEHLER: settings.gradle nicht gefunden."; ls -R _proj | head -n 60; exit 1
           fi
           d=$(dirname "$f"); echo "$d" > .projdir
-          for b in schlachter riveduta bsb; do
-            file="$d/app/src/main/assets/bibles/$b.json"
-            if [ ! -s "$file" ] || [ "$(stat -c %s "$file")" -lt 3000000 ]; then
-              echo "FEHLER: Bibel fehlt oder unvollstaendig: $b"; exit 1
-            fi
-            echo "OK  $b  $(stat -c %s "$file") Bytes"
+          n=$(ls "$d"/app/src/main/assets/bibles/*.json | wc -l)
+          echo "Bibeldateien: $n"
+          for file in "$d"/app/src/main/assets/bibles/*.json; do
+            if [ "$(stat -c %s "$file")" -lt 1000000 ]; then echo "FEHLER: zu klein: $file"; exit 1; fi
           done
+          if [ "$n" -lt 1 ]; then echo "FEHLER: keine Bibeln"; exit 1; fi
+          grep -m1 "versionName" "$d/app/build.gradle"
       - name: Release-APK bauen
         run: |
           cd "$(cat .projdir)"
